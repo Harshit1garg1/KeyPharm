@@ -202,6 +202,9 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                 lead.get_by_role("button", name="Use CSV *").click()
                 lead.get_by_role("button", name="Create session").click()
                 expect(lead.get_by_role("link", name="KP-OUT-40")).to_be_visible()
+                expect(lead.get_by_role("columnheader",name="Created",exact=True)).to_be_visible()
+                expect(lead.get_by_role("row").filter(has_text="KP-OUT-40").locator("time")).to_have_attribute(
+                    "datetime", re.compile(r"^\d{4}-\d{2}-\d{2}T"))
                 expect(lead.get_by_role("button",name="Reserve cartons")).to_have_count(0)
                 lead.screenshot(path=str(root / "build/connected-sessions.png"),full_page=True)
 
@@ -431,7 +434,7 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                 floating = closed_row.get_by_role("group",name="Actions for KP-OUT-40")
                 expect(floating).to_be_visible()
                 expect(floating.get_by_role("button",name="Approve dispatch")).to_be_visible()
-                assert closed_row.evaluate("row => row.cells.length") == 7
+                assert closed_row.evaluate("row => row.cells.length") == 8
                 more.press("Escape")
                 expect(floating).to_be_hidden()
                 more.click()
@@ -784,6 +787,7 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                 manifest_dialog.get_by_role("button",name="Close").click()
                 expect(manifest_dialog).to_have_count(0)
                 lead.get_by_role("button",name="+ Build manifest").click()
+                expect(manifest_dialog.locator("time")).to_have_attribute("datetime", re.compile(r"^\d{4}-\d{2}-\d{2}T"))
                 manifest_ref = manifest_dialog.get_by_role("heading",level=3).inner_text()
                 manifest_dialog.get_by_role("button",name="Use manifest in session").click()
                 expect(manifest_dialog).to_have_count(0)

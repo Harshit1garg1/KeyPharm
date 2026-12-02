@@ -217,6 +217,12 @@ function sourceLabel(session) {
   return latest?.profile.deviceId ?? 'Device ID unavailable';
 }
 
+const creationDate = new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
+function creationTime(value) {
+  if (!Number.isFinite(Date.parse(value))) return '—';
+  return '<time datetime="' + escape(value) + '">' + escape(creationDate.format(new Date(value))) + '</time>';
+}
+
 function outboundTable() {
   const canConfirmDispatch = ['admin','supervisor'].includes(data.user.role);
   const stockByEpc = new Map(data.inventory.map(carton => [carton.epc,carton.state]));
@@ -238,7 +244,7 @@ function outboundTable() {
     const more = actions ? '<button type="button" class="session-more" popovertarget="' + menuId + '">More actions</button>' +
       '<div popover id="' + menuId + '" class="session-actions" role="group" aria-label="Actions for ' + escape(s.testId) + '">' + actions + '</div>' : '';
     return '<tr data-session="' + escape(s.id) + '">' + checkbox + '<th scope="row"><a href="#sessions/' + encodeURIComponent(s.id) + '">' +
-      escape(s.testId) + '</a></th><td>' + escape(s.location) + '</td><td>' + escape(sourceLabel(s)) +
+      escape(s.testId) + '</a></th><td>' + creationTime(s.createdAt) + '</td><td>' + escape(s.location) + '</td><td>' + escape(sourceLabel(s)) +
       (s.source === 'C72 hardware' ? '<small class="dispatch-block-reason">Recommended: ' +
         (data.controls.sessionPowers?.[s.id] ?? data.controls.power?.requested ?? 30) + ' dBm</small>' : '') + '</td><td>' +
       (stockReason ? statusBadge('Stock blocked') + '<small class="dispatch-block-reason">' + stockReason + '</small>' : statusBadge(stage(s))) +
@@ -251,7 +257,7 @@ function outboundTable() {
     (rows ? '<a href="api/evidence.csv" download>Export evidence CSV</a>' : '') + '</div></div>' +
     (rows ? '<div class="workspace-table"><table><thead><tr>' + (canConfirmDispatch ?
       '<th scope="col" class="dispatch-select"><input type="checkbox" data-select-all aria-label="Select all dispatchable sessions"></th>' : '') +
-      '<th scope="col">Session ID</th><th scope="col">Location</th><th scope="col">Source</th><th scope="col">Status</th>' +
+      '<th scope="col">Session ID</th><th scope="col">Created</th><th scope="col">Location</th><th scope="col">Source</th><th scope="col">Status</th>' +
       '<th scope="col">Actions</th><th scope="col" aria-label="More actions"></th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p class="muted">No sessions yet.</p>');
 }
@@ -305,6 +311,7 @@ function manifestSettings() {
     '<details class="dashboard-fold"><summary><span>Add another pallet</span></summary><div class="dashboard-fold-body">' +
     choosePallet(true) + '</div></details>' : '';
   return chooser + '<h3>' + escape(draft.reference) + '</h3><p>' + escape(draft.status) + '</p>' +
+    (draft.createdAt ? '<p>Created ' + creationTime(draft.createdAt) + '</p>' : '') +
     details + add + '<div class="row workspace-actions">' + session + download +
     form('cancel',hiddenId + '<button>Remove pallet manifest</button>') + '</div>';
 }
