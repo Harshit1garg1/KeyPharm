@@ -482,6 +482,16 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                 assert viewer.request.post(base + "/api/reset",data={"confirm":"RESET","generation":0},
                     headers=reviewer_headers).status == 403
                 expect(viewer.get_by_role("button",name="Reset data *")).to_have_count(0)
+                viewer.get_by_role("link",name="KP-OUT-40",exact=True).click()
+                session_details = viewer.locator('#detail [data-evidence-group="session-details"]')
+                session_details.locator(":scope > summary").click()
+                record = next(s for s in viewer.request.get(base + "/records").json()["sessions"] if s["testId"] == "KP-OUT-40")
+                def local_time(value):
+                    return viewer.evaluate("(value) => new Intl.DateTimeFormat(undefined, {dateStyle:'medium',timeStyle:'short'}).format(new Date(value))",value)
+                for label, value in (("Closed at",local_time(record["closedAt"])),("Closed by",record["closure"]["actor"]),
+                                     ("Dispatched at",local_time(record["dispatchedAt"])),("Dispatched by","Administrator")):
+                    fact = session_details.locator("dl > div").filter(has=viewer.get_by_text(label,exact=True))
+                    expect(fact.locator("dd")).to_have_text(value)
 
                 mobile.evaluate("window.keypharmEvent('back',{})")
                 lead.goto(base + "/#devices")

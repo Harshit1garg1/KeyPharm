@@ -139,6 +139,7 @@ function sessionEvidence(s) {
   const pallets = m?.pallets?.length ? m.pallets : (m ? [m] : []);
   const scans = data.rows.scans.filter(row => row.session === s);
   const logs = data.rows.activity.filter(row => row.session === s);
+  const dispatch = s.dispatchedAt ? s.logs?.findLast(log => log.action === 'Dispatch confirmed') : undefined;
   const recentScans = scans.slice(0,RECENT_LIMIT).map(row =>
     fold(row.title,runEvidence(row.run,s),row.status)).join('');
   const recentNotice = scans.length > RECENT_LIMIT ?
@@ -147,7 +148,9 @@ function sessionEvidence(s) {
     ['Location / level',joined(s.location,s.level)],['Product mix',s.product],['Pallet type',s.palletType],
     ['Label setup',joined(s.label,s.placement)],['Wrapping / shielding',joined(s.wrapping,s.shielding)],
     ['Scan method',s.method],['Created',time(s.createdAt)],['Created by',s.creator],['Verified by',s.verifiedBy],
-    ['Sign-off',s.closure?.actor],['Coverage',s.closure?.coverage],['Setup notes',s.notes]);
+    ['Closed at',time(s.closedAt) || null],['Closed by',s.closure?.actor],
+    ['Dispatched at',time(s.dispatchedAt) || null],['Dispatched by',dispatch?.actor],
+    ['Coverage',s.closure?.coverage],['Setup notes',s.notes]);
   return evidenceGroup('session-details','Session details',sessionDetails) +
     evidenceGroup('recent-scans','Recent carton scans',recentNotice +
     (recentScans || '<p class="muted">No scans recorded.</p>'),plural(scans.filter(row => row.isRescan).length,'rescan')) +
