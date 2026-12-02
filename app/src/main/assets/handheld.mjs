@@ -1178,6 +1178,11 @@ function simReads(s, capture) {
 function collect(reads) {
   const s = session();
   const observations = active.kind === 'cartons' ? latest(s).observations : active.observations;
+  const registered = active.hardware ? new Set([
+    ...(connected?.stock ?? []).map(carton => carton.epc),
+    ...(connected?.palletInventory ?? []).map(pallet => pallet.epc),
+    ...(s.manifest.pallets ?? [s.manifest]).filter(pallet => !pallet.palletType).map(pallet => pallet.palletEpc)
+  ]) : null;
   let fresh = 0;
   for (const read of reads ?? []) {
     const epc = normalizeEpc(read.epc);
@@ -1185,6 +1190,7 @@ function collect(reads) {
       if (active.kind === 'cartons') active.invalid = (active.invalid ?? 0) + 1;
       continue;
     }
+    if (registered && !registered.has(epc)) continue;
     const at = read.ms ? new Date(read.ms).toISOString() : now();
     if (!observations[epc]) {
       observations[epc] = {count:0,first:at};

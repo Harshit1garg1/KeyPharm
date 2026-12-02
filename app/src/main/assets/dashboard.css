@@ -333,9 +333,9 @@ noscript p {margin-top:16px}
 .inventory-toolbar {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 .inventory-toolbar .workspace-subtabs {margin:0}
 .inventory-toolbar > button {margin-inline-start:auto}
-.workspace-panel .inventory-builder {width:min(760px,calc(100% - 32px))}
-.inventory-builder header {display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
-.inventory-builder header h2 {margin:0}
+.workspace-panel .inventory-builder,.workspace-panel .outbound-dialog {width:min(760px,calc(100% - 32px))}
+.inventory-builder header,.outbound-dialog header {display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.inventory-builder header h2,.outbound-dialog header h2 {margin:0}
 .inventory-config {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-bottom:20px;padding:16px;border:1px solid var(--line);border-radius:12px}
 .inventory-config h3,.inventory-config p {margin:0}
 .inventory-config p {grid-column:1/-1}
@@ -364,7 +364,10 @@ noscript p {margin-top:16px}
 .workspace-count {margin:8px 0;font-size:14px}
 .workspace-stock-total th,.workspace-stock-total td {font-weight:650;border-top:2px solid var(--line);border-bottom:0}
 .workspace-section-actions {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
-.workspace-outbound-tools {margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.outbound-dialog {max-height:calc(100dvh - 32px);overflow:auto}
+.outbound-dialog #outbound-message:empty {display:none}
+.outbound-dialog .manifest-form,.outbound-dialog .dashboard-fold {margin-block:12px}
+.outbound-dialog .workspace-actions .manifest-form {margin:0}
 .device-details {margin:16px 0 0;font-size:14px}
 .device-details > div {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding:12px 0;border-top:1px solid var(--line)}
 .device-details > div:last-child {padding-bottom:0}

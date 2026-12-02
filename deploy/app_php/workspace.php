@@ -1906,10 +1906,34 @@ final class WorkspaceStore
                 foreach ($previousAttempts as $a) {
                     $attemptIds[(string)($a['id'] ?? $a['startedAt'])] = true;
                 }
+                $inventory = $this->stockOps->inventory();
+                $catalog = $this->palletCatalog();
+                $exactPallets = array_filter($s['manifest']['pallets'] ?? [], static fn(array $pallet): bool => empty($pallet['palletType']));
+                $registered = array_fill_keys(array_merge(
+                    array_column($inventory, 'epc'), array_column($catalog, 'epc'), array_column($exactPallets, 'palletEpc')
+                ), true);
+                $scanObservations = static function ($observations) use ($s, $registered): array {
+                    $observations = (array)$observations;
+                    if ($s['source'] !== 'C72 hardware') {
+                        return $observations;
+                    }
+                    $filtered = [];
+                    foreach ($observations as $tag => $info) {
+                        $epc = normalizeEpc($tag);
+                        if (isset($registered[$epc])) {
+                            $filtered[$epc] = $info;
+                        }
+                    }
+                    return $filtered;
+                };
                 $extraAttempts = array_values(array_filter(
                     $incoming['palletAttempts'] ?? [],
                     static fn(array $a): bool => !isset($attemptIds[(string)($a['id'] ?? $a['startedAt'])])
                 ));
+                foreach ($extraAttempts as &$attempt) {
+                    $attempt['observations'] = $scanObservations($attempt['observations'] ?? []);
+                }
+                unset($attempt);
                 $runIds = [];
                 foreach ($s['runs'] ?? [] as $r) {
                     $runIds[$r['id']] = true;
@@ -1948,7 +1972,8 @@ final class WorkspaceStore
                         $s['palletAttempts'][] = $attempt;
                     }
                     foreach ($newRuns as $run) {
-                        $epcs = array_map('normalizeEpc', array_keys((array)($run['observations'] ?? [])));
+                        $observations = $scanObservations($run['observations'] ?? []);
+                        $epcs = array_map('normalizeEpc', array_keys($observations));
                         $target = null;
                         foreach ($s['manifest']['pallets'] as $pallet) {
                             if ($pallet['palletEpc'] === ($run['palletEpc'] ?? null)) {
@@ -1961,6 +1986,7 @@ final class WorkspaceStore
                         $s['runs'][] = array_merge($run, [
                             'operator' => $user['name'],
                             'state' => 'Interrupted',
+                            'observations' => $observations,
                             'error' => $scanConflict,
                             'result' => compareOutbound($manifest, $epcs, [], $blockedSet),
                         ]);
@@ -1981,6 +2007,7 @@ final class WorkspaceStore
                     }
                     $attemptsIn = $incoming['palletAttempts'] ?? [];
                     $observation = $attemptsIn !== [] ? (array)($attemptsIn[count($attemptsIn) - 1]['observations'] ?? []) : [];
+                    $observation = $scanObservations($observation);
                     $lockOk = false;
                     if ($locked !== null) {
                         if (!empty($locked['palletType'])) {
@@ -2005,7 +2032,6 @@ final class WorkspaceStore
                         $s['identified'] = true;
                     }
                 }
-                $catalog = $this->palletCatalog();
                 foreach ($extraAttempts as $attempt) {
                     $target = null;
                     foreach ($s['manifest']['pallets'] as $p) {
@@ -2090,7 +2116,7 @@ final class WorkspaceStore
                         ($incomingRun['source'] ?? '') !== $s['source']) {
                         fail('Run does not match the current verified manifest.');
                     }
-                    $observations = $incomingRun['observations'] ?? [];
+                    $observations = $scanObservations($incomingRun['observations'] ?? []);
                     $manifest = $multi ? lockTo($s['manifest'], $target) : $s['manifest'];
                     if (!empty($target['palletType'])) {
                         $manifest['actualPalletEpc'] = $actual;
@@ -2103,7 +2129,7 @@ final class WorkspaceStore
                         }
                     }
                     $blockedSet = array_flip($blocked);
-                    $result = compareOutbound($manifest, $epcs, !empty($manifest['requirements']) ? $this->stockOps->inventory() : [], $blockedSet);
+                    $result = compareOutbound($manifest, $epcs, !empty($manifest['requirements']) ? $inventory : [], $blockedSet);
                     if ($blocked !== []) {
                         if ($scanConflict === null) {
                             $firstReason = '';
