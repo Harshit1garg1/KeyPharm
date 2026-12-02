@@ -902,19 +902,7 @@ export function createWorkspace(path, hardwareCsv = '') {
     } else if (evidenceEditable && user.role === 'operator') {
       const previousAttempts = s.palletAttempts ?? [];
       const attemptIds = new Set(previousAttempts.map(attempt => attempt.id ?? attempt.startedAt));
-      const inventory = stockOps.inventory();
-      const registered = s.source === 'C72 hardware' ? new Set([
-        ...inventory.map(carton => carton.epc),
-        ...palletCatalog().map(pallet => pallet.epc),
-        ...(s.manifest?.pallets ?? []).filter(pallet => !pallet.palletType).map(pallet => pallet.palletEpc)
-      ]) : null;
-      const scanObservations = observations => registered ? Object.fromEntries(
-        Object.entries(observations ?? {}).flatMap(([tag,info]) => {
-          const epc = normalizeEpc(tag);
-          return registered.has(epc) ? [[epc,info]] : [];
-        })) : observations ?? {};
-      const extraAttempts = (incoming.palletAttempts ?? []).filter(attempt => !attemptIds.has(attempt.id ?? attempt.startedAt))
-        .map(attempt => ({...attempt,observations:scanObservations(attempt.observations)}));
+      const extraAttempts = (incoming.palletAttempts ?? []).filter(attempt => !attemptIds.has(attempt.id ?? attempt.startedAt));
       const runIds = new Set(s.runs.map(run => run.id));
       const newRuns = (incoming.runs ?? []).filter(run => run.state !== 'Reading' && !runIds.has(run.id));
       if (!s.verifiedAt || !s.manifest) {
@@ -938,11 +926,10 @@ export function createWorkspace(path, hardwareCsv = '') {
           ...attempt, result:'Unconfirmed', palletEpc:undefined, actualPalletEpc:undefined, actor:user.name
         })));
         for (const run of newRuns) {
-          const observations = scanObservations(run.observations);
-          const epcs = Object.keys(observations).map(normalizeEpc);
+          const epcs = Object.keys(run.observations ?? {}).map(normalizeEpc);
           const target = s.manifest.pallets.find(pallet => pallet.palletEpc === run.palletEpc);
           const manifest = target ? lockTo(s.manifest,target) : s.manifest;
-          s.runs.push({...run,observations,operator:user.name,state:'Interrupted',error:scanConflict,
+          s.runs.push({...run,operator:user.name,state:'Interrupted',error:scanConflict,
             result:compareOutbound(manifest,epcs,[],new Set(epcs))});
         }
         audit(s,user,'Pallet scan blocked',scanConflict);
@@ -951,7 +938,7 @@ export function createWorkspace(path, hardwareCsv = '') {
       }
       if (!multi && !s.identified && incoming.identified && found) {
         const locked = s.manifest.pallets.find(p => p.palletEpc === found);
-        const observation = scanObservations(incoming.palletAttempts?.at(-1)?.observations);
+        const observation = incoming.palletAttempts?.at(-1)?.observations ?? {};
         if (locked && (locked.palletType ? extraAttempts.some(attempt => attempt.palletEpc === found && attempt.actualPalletEpc) :
             (!conflict(locked.palletEpc) && [locked.palletEpc,...locked.cartons.map(c => c.epc)]
               .some(epc => Object.hasOwn(observation,epc) && !conflict(epc))))) {
@@ -992,13 +979,13 @@ export function createWorkspace(path, hardwareCsv = '') {
         if (actual && conflict(actual)) fail(conflict(actual));
         if (!identified || incomingRun.manifestRevision !== s.manifest.revision ||
             !['Finished','Interrupted'].includes(incomingRun.state) || incomingRun.source !== s.source) fail('Run does not match the current verified manifest.');
-        const observations = scanObservations(incomingRun.observations);
+        const observations = incomingRun.observations ?? {};
         const manifest = multi ? lockTo(s.manifest,target) : {...s.manifest};
         if (target?.palletType) manifest.actualPalletEpc = actual;
         const epcs = Object.keys(observations).map(normalizeEpc);
         const blocked = new Set(epcs.filter(epc => conflict(epc) ||
           (skuTaken.has(epc) && skuTaken.get(epc) !== incomingRun.palletEpc)));
-        const result = compareOutbound(manifest,epcs,manifest.requirements ? inventory : [],blocked);
+        const result = compareOutbound(manifest,epcs,manifest.requirements ? stockOps.inventory() : [],blocked);
         if (blocked.size) scanConflict ??= [...blocked].map(conflict).find(Boolean) || 'Carton already used on another pallet in this session.';
         const knownExtras = result.extra.flatMap(epc => {
           const carton = stock(epc);

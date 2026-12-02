@@ -624,11 +624,11 @@ with sync_playwright() as playwright:
     expect(hardware.get_by_role("heading", name="Scan cartons")).to_be_visible()
     saved = hardware.evaluate("JSON.parse(localStorage.getItem('keypharm-poc-v1')).sessions[0].palletAttempts.at(-1)")
     assert saved["profile"]["powerDbm"] == 18
-    assert list(saved["observations"]) == ["A00000000000000000000001"]
+    assert list(saved["observations"]) == ["E00000000000000000000009","A00000000000000000000001"]
     hardware.evaluate("window.scanReads.push({epc:'C00000000000000000000001'}); window.keypharmEvent('press',{})")
     hardware.evaluate("window.keypharmEvent('release',{})")
-    expect(hardware.locator(".tag-row[data-tag-status=unexpected]")).to_have_count(0)
-    expect(hardware.get_by_role("button", name="Continue",exact=True)).to_be_enabled()
+    expect(hardware.locator(".tag-row[data-tag-status=unexpected]")).to_contain_text("E00000000000000000000009")
+    expect(hardware.get_by_role("button", name="Continue",exact=True)).to_be_disabled()
 
     # Verify one pallet at a time. A neighboring pallet cannot identify the requested pallet.
     multi = browser.new_page(viewport={"width":360, "height":700})
