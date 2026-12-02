@@ -1178,10 +1178,13 @@ function simReads(s, capture) {
 function collect(reads) {
   const s = session();
   const observations = active.kind === 'cartons' ? latest(s).observations : active.observations;
+  const exactPallets = (s.manifest.pallets ?? [s.manifest]).filter(pallet => !pallet.palletType);
   const registered = active.hardware ? new Set([
     ...(connected?.stock ?? []).map(carton => carton.epc),
     ...(connected?.palletInventory ?? []).map(pallet => pallet.epc),
-    ...(s.manifest.pallets ?? [s.manifest]).filter(pallet => !pallet.palletType).map(pallet => pallet.palletEpc)
+    ...exactPallets.map(pallet => pallet.palletEpc),
+    // The approved manifest is the local registry in standalone mode.
+    ...(connected ? [] : exactPallets.flatMap(pallet => pallet.cartons.map(carton => carton.epc)))
   ]) : null;
   let fresh = 0;
   for (const read of reads ?? []) {

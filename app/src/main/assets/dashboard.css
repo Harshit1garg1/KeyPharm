@@ -242,6 +242,11 @@ small,.muted {color:var(--muted)}
 :is(.exception-subdetails,.dashboard-fold-body):has(> details) {
   border-inline-start:2px solid var(--line);padding-inline-start:12px;
 }
+#detail > .evidence-group {margin-top:12px}
+.evidence-group > summary {background:var(--raised)}
+.evidence-group > summary:hover {color:var(--mint)}
+.evidence-group > .dashboard-fold-body > details:first-child {margin-top:0}
+.evidence-group > .dashboard-fold-body > :last-child {margin-bottom:0}
 .log li {padding:8px 0;border-bottom:1px solid var(--line)}
 noscript p {margin-top:16px}
 .nav-inventory {border:1.5px solid currentColor;border-radius:3px}
