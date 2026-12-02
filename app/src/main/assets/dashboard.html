@@ -62,9 +62,14 @@
       <a href="#scans">Carton scans <span class="tab-count" data-tab-count="scans">0</span></a>
       <a href="#exceptions">Exceptions <span class="tab-count" data-tab-count="exceptions">0</span></a>
     </nav>
-    <section class="panel dashboard-history" aria-label="Recent records">
-      <label>Search recent records<input id="search" type="search" placeholder="Search this section"></label>
-      <p id="record-count" class="muted"></p>
+    <section class="panel dashboard-history" aria-label="Log records">
+      <label>Search records<input id="search" type="search" placeholder="Search this section"></label>
+      <p id="record-count" class="muted" aria-live="polite"></p>
+      <nav id="record-pages" class="record-pages" aria-label="Log pages" hidden>
+        <button type="button" data-page-step="-1">Previous</button>
+        <span id="record-page"></span>
+        <button type="button" data-page-step="1">Next</button>
+      </nav>
       <ul id="records" class="dashboard-records"></ul>
     </section>
     <section id="detail" class="panel dashboard-detail" aria-label="Record details" tabindex="-1"><p>Select a record to see its details.</p></section>

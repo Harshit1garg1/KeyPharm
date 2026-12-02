@@ -6,6 +6,10 @@ const nav = find('#dashboard-nav');
 const menu = find('#menu-toggle');
 const catalog = find('#catalog');
 const records = find('#records');
+const pagination = find('#record-pages');
+const previousPage = pagination.querySelector('[data-page-step="-1"]');
+const nextPage = pagination.querySelector('[data-page-step="1"]');
+const pageBySection = new Map();
 const detail = find('#detail');
 const search = find('#search');
 const refresh = find('#refresh');
@@ -144,15 +148,15 @@ function sessionEvidence(s) {
     ['Label setup',joined(s.label,s.placement)],['Wrapping / shielding',joined(s.wrapping,s.shielding)],
     ['Scan method',s.method],['Created',time(s.createdAt)],['Created by',s.creator],['Verified by',s.verifiedBy],
     ['Sign-off',s.closure?.actor],['Coverage',s.closure?.coverage],['Setup notes',s.notes]);
-  return evidenceGroup('recent-scans','Recent carton scans',recentNotice +
+  return evidenceGroup('session-details','Session details',sessionDetails) +
+    evidenceGroup('recent-scans','Recent carton scans',recentNotice +
     (recentScans || '<p class="muted">No scans recorded.</p>'),plural(scans.filter(row => row.isRescan).length,'rescan')) +
     evidenceGroup('manifest','Manifest and planned evidence',facts(['Source',displaySource(m?.source)],['Revision',m?.revision],['Planned test',s.planned]) +
       (m?.matchBy === 'sku' ? list(pallets.flatMap(pallet => pallet.requirements.map(requirement => ({...requirement,pallet:pallet.pallet}))),
         row => escape(row.pallet + ' / ' + row.sku + ' / ' + row.quantity + ' cartons')) : '') +
       pallets.map(p => '<h3>' + escape(p.pallet) + '</h3>' +
         list(p.cartons,c => escape(joined(c.carton,c.sku)) + '<br>' + code(c.epc))).join('')) +
-    evidenceGroup('activity','Recent activity',list(logs.slice(0,RECENT_LIMIT),row => logBody(row.log)),plural(logs.length,'event')) +
-    evidenceGroup('session-details','Session details',sessionDetails);
+    evidenceGroup('activity','Recent activity',list(logs.slice(0,RECENT_LIMIT),row => logBody(row.log)),plural(logs.length,'event'));
 }
 
 function exceptionEvidence(row) {
@@ -179,9 +183,9 @@ const exceptionCount = total => count.format(total) + (total === 1 ? ' exception
 function sessionExceptions(row,sameRecord) {
   const open = new Set(sameRecord ? [...detail.querySelectorAll('details[data-exception][open]')].map(item => item.dataset.exception) : []);
   const query = search.value.trim().toLowerCase();
-  const recent = row.exceptions.slice(0,RECENT_LIMIT);
   const matchesSession = !query || matches(row,query);
-  const shown = matchesSession ? recent : recent.filter(item => matches(item,query));
+  const matching = matchesSession ? row.exceptions : row.exceptions.filter(item => matches(item,query));
+  const shown = matching.slice(0,RECENT_LIMIT);
   return facts(['Pallet',row.session.manifest?.pallet],['Latest exception',time(row.at)]) +
     (shown.length !== row.exceptions.length ? '<p class="muted">Showing ' + count.format(shown.length) + ' of ' +
       exceptionCount(row.exceptions.length) + '.</p>' : '') +
@@ -283,23 +287,31 @@ dashboardFindLinks.addEventListener('click',event => {
 function renderRecords() {
   const grouped = section === 'exceptions';
   const all = grouped ? data.exceptionSessions : data.rows[section];
-  const recent = all.slice(0,RECENT_LIMIT);
-  if (section === 'sessions' && linkedSession && !recent.some(row => row.id === linkedSession)) {
-    const linked = all.find(row => row.id === linkedSession);
-    if (linked) recent.splice(RECENT_LIMIT - 1,1,linked);
-  }
   const query = search.value.trim().toLowerCase();
-  const found = query ? recent.filter(row => matches(row,query) ||
-    row.exceptions?.slice(0,RECENT_LIMIT).some(item => matches(item,query))) : recent;
-  const unit = grouped ? ' sessions' : ' records';
-  find('#record-count').textContent = query ? count.format(found.length) + ' matches in the latest ' + count.format(recent.length) + unit + '.' :
-    'Showing ' + count.format(recent.length) + ' of ' + count.format(all.length) + unit + (grouped ? ' with exceptions.' : '.');
+  const matching = query ? all.filter(row => matches(row,query) ||
+    row.exceptions?.some(item => matches(item,query))) : all;
+  const pages = Math.max(1,Math.ceil(matching.length / RECENT_LIMIT));
+  const linkedIndex = linkedSession ? matching.findIndex(row => row.id === linkedSession) : -1;
+  const page = linkedIndex >= 0 ? Math.floor(linkedIndex / RECENT_LIMIT) + 1 :
+    Math.min(pageBySection.get(section) ?? 1,pages);
+  linkedSession = undefined;
+  pageBySection.set(section,page);
+  const start = (page - 1) * RECENT_LIMIT;
+  const found = matching.slice(start,start + RECENT_LIMIT);
+  const range = found.length ? count.format(start + 1) + '–' + count.format(start + found.length) : '0';
+  const unit = grouped ? 'sessions with exceptions' : 'records';
+  find('#record-count').textContent = 'Showing ' + range + ' of ' + count.format(matching.length) +
+    (query ? ' matching ' : ' ') + unit + '.';
+  pagination.hidden = pages <= 1;
+  previousPage.disabled = page === 1;
+  nextPage.disabled = page === pages;
+  find('#record-page').textContent = 'Page ' + count.format(page) + ' of ' + count.format(pages);
   if (!found.some(row => row.id === selected)) selected = found[0]?.id;
   records.innerHTML = found.map(row => '<li><button type="button" data-id="' + escape(row.id) +
     '" class="dashboard-record" aria-pressed="' + (row.id === selected) + '"><span><strong>' + escape(row.title) +
     '</strong><small>' + escape(row.description) + '</small><small>' + escape(time(row.at)) + '</small></span>' +
     badge(row.status) + '</button></li>').join('') ||
-    '<li class="muted">' + (query ? 'No recent records match your search.' :
+    '<li class="muted">' + (query ? 'No records match your search.' :
       grouped ? 'No sessions with exceptions.' : 'No records received in this section.') + '</li>';
   renderDetail(found.find(row => row.id === selected));
 }
@@ -388,7 +400,18 @@ async function fetchRecords() {
   }
 }
 
-search.addEventListener('input',() => { linkedSession = undefined; renderRecords(); });
+search.addEventListener('input',() => {
+  linkedSession = undefined;
+  pageBySection.set(section,1);
+  renderRecords();
+});
+pagination.addEventListener('click',event => {
+  const button = event.target.closest('[data-page-step]');
+  if (!button) return;
+  pageBySection.set(section,pageBySection.get(section) + Number(button.dataset.pageStep));
+  renderRecords();
+  if (button.disabled) (button === nextPage ? previousPage : nextPage).focus();
+});
 records.addEventListener('click',event => {
   const button = event.target.closest('button[data-id]');
   if (!button) return;
