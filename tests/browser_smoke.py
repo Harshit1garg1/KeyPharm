@@ -353,6 +353,13 @@ with sync_playwright() as playwright:
     dashboard = browser.new_page(viewport={"width":1280, "height":800})
     dashboard.on("pageerror", lambda error: errors.append(str(error)))
     service = {"online":True, "records":copy.deepcopy(snapshot)}
+    pallet_session = service["records"]["sessions"][0]
+    pallet_epc = pallet_session["manifest"]["palletEpc"]
+    pallet_session["palletAttempts"] = [{
+        "id":"dashboard-pallet-attempt", "result":"Identified",
+        "lockedPallet":pallet_session["manifest"]["pallet"], "actualPalletEpc":pallet_epc,
+        "observations":{pallet_epc:{"count":1, "rssi":"-47"}}
+    }]
     dashboard.route("https://dashboard.test/**", serve_assets)
 
     def records(route):
@@ -404,7 +411,20 @@ with sync_playwright() as playwright:
     dashboard.get_by_role("navigation", name="Dashboard sections").get_by_role("link", name="Scan logs").click()
     expect(dashboard.get_by_role("heading", name="KP-TEST-01")).to_be_visible()
     assert "C72" not in dashboard.locator("#detail").inner_text()
-    expect(dashboard.locator("#detail").get_by_text("Unexpected EPC neighbouring tag",exact=True)).to_be_visible()
+    session_detail = dashboard.locator("#detail")
+    scan_group = session_detail.locator('[data-evidence-group="recent-scans"]')
+    expect(session_detail.locator(":scope > .evidence-group").first).to_have_attribute("data-evidence-group","session-details")
+    expect(scan_group.locator(":scope > summary")).to_have_text(re.compile(r"Recent carton scans\s*2 rescans"))
+    expect(scan_group.get_by_text("Rescan 1",exact=True)).to_be_hidden()
+    scan_group.locator(":scope > summary").press("Enter")
+    expect(scan_group.get_by_text("Rescan 1",exact=True)).to_be_visible()
+    expect(scan_group.locator(".dashboard-fold[open]")).to_have_count(0)
+    manifest_group = session_detail.locator('[data-evidence-group="manifest"]')
+    activity_group = session_detail.locator('[data-evidence-group="activity"]')
+    expect(manifest_group.locator(":scope > .dashboard-fold-body")).to_be_hidden()
+    expect(activity_group.get_by_text("Unexpected EPC neighbouring tag",exact=True)).to_be_hidden()
+    activity_group.locator(":scope > summary").click()
+    expect(activity_group.get_by_text("Unexpected EPC neighbouring tag",exact=True)).to_be_visible()
     service["online"] = False
     dashboard.get_by_role("button", name="Refresh records").click()
     expect(dashboard.get_by_role("status")).to_contain_text("Handheld offline")
@@ -413,6 +433,7 @@ with sync_playwright() as playwright:
     service["records"]["sessions"][0]["testId"] = "KP-RECONNECTED"
     dashboard.get_by_role("button", name="Refresh records").click()
     expect(dashboard.get_by_role("heading", name="KP-RECONNECTED")).to_be_visible()
+    expect(scan_group.get_by_text("Rescan 1",exact=True)).to_be_visible()
     for i in range(55):
         service["records"]["sessions"].append({
             "id": f"older-{i}", "testId": f"Earlier session {i:02}", "createdAt": f"2025-01-{i // 2 + 1:02}T{i % 2:02}:00:00Z",
@@ -425,9 +446,26 @@ with sync_playwright() as playwright:
     dashboard.get_by_role("button", name="Refresh records").click()
     expect(dashboard.locator("[data-total=sessions]")).to_have_text("56")
     expect(dashboard.locator("#catalog-tabs [data-tab-count='sessions']")).to_have_text("56")
-    expect(dashboard.get_by_text("Showing 50 of 56 records.")).to_be_visible()
+    expect(dashboard.get_by_text("Showing 1–50 of 56 records.")).to_be_visible()
     expect(dashboard.locator("#records button[data-id]")).to_have_count(50)
     expect(dashboard.get_by_role("button", name="Earlier session 00",exact=False)).to_have_count(0)
+    pager = dashboard.get_by_role("navigation",name="Log pages")
+    previous = pager.get_by_role("button",name="Previous")
+    next_page = pager.get_by_role("button",name="Next")
+    expect(previous).to_be_disabled()
+    next_page.click()
+    expect(pager).to_contain_text("Page 2 of 2")
+    expect(next_page).to_be_disabled()
+    expect(dashboard.locator("#records button[data-id]")).to_have_count(6)
+    expect(dashboard.get_by_role("button",name="Earlier session 00",exact=False)).to_be_visible()
+    previous.click()
+    expect(dashboard.get_by_text("Showing 1–50 of 56 records.")).to_be_visible()
+    section_search = dashboard.get_by_label("Search records",exact=True)
+    section_search.fill("Earlier session 00")
+    expect(dashboard.locator("#records button[data-id]")).to_have_count(1)
+    expect(pager).to_be_hidden()
+    section_search.clear()
+    expect(pager).to_contain_text("Page 1 of 2")
     global_search = dashboard.get_by_role("searchbox", name="Search sessions, pallets or EPCs")
     global_search.fill("Earlier session 00")
     expect(dashboard.locator("#dashboard-find-results").get_by_role("link",name="Earlier session 00",exact=False)).to_be_visible()
@@ -437,6 +475,7 @@ with sync_playwright() as playwright:
     global_search.focus()
     global_search.press("Enter")
     expect(dashboard.locator("#detail").get_by_role("heading",name="Earlier session 00")).to_be_visible()
+    expect(pager).to_contain_text("Page 2 of 2")
     global_search.fill("does not exist")
     expect(dashboard.locator("#dashboard-find-status")).to_have_text("No matching sessions.")
     global_search.press("Escape")
@@ -452,12 +491,15 @@ with sync_playwright() as playwright:
     expect(dashboard.get_by_role("navigation", name="Dashboard sections").get_by_role("link", name="Scan logs")).to_have_attribute("aria-current", "page")
     expect(dashboard.locator("#records button[data-id]")).to_have_count(2)
     assert pane.evaluate("(pane) => pane.scrollTop") == 0
-    expect(dashboard.get_by_text("Showing 2 of 2 sessions with exceptions.")).to_be_visible()
+    expect(dashboard.get_by_text("Showing 1–2 of 2 sessions with exceptions.")).to_be_visible()
     dashboard.locator("#records").get_by_role("button", name="KP-RECONNECTED", exact=False).click()
     group = dashboard.locator("#detail")
     expect(group.get_by_role("heading", name="KP-RECONNECTED")).to_be_visible()
     expect(group).not_to_contain_text("E00000000000000000000019")
-    expect(group.locator("details[data-exception] > summary [data-state=incomplete]")).to_have_text("Incomplete")
+    exceptions = group.locator('[data-evidence-group="exceptions"]')
+    expect(exceptions.locator("details[data-exception]").first).to_be_hidden()
+    exceptions.locator(":scope > summary").click()
+    expect(exceptions.locator("details[data-exception] > summary [data-state=incomplete]")).to_have_text("Incomplete")
     item = group.locator("details[data-exception]").filter(has_text="E00000000000000000000009")
     trigger = item.locator(":scope > summary")
     expect(trigger.locator("[data-state=hold]")).to_have_text("Hold")
@@ -470,12 +512,22 @@ with sync_playwright() as playwright:
     expect(evidence.locator(".exception-evidence-content")).to_be_visible()
     trigger.click()
     expect(evidence).to_be_hidden()
-    dashboard.get_by_label("Search recent records").fill("E00000000000000000000019")
+    dashboard.get_by_label("Search records",exact=True).fill("E00000000000000000000019")
     expect(dashboard.locator("#records button[data-id]")).to_have_count(1)
     expect(group.get_by_role("heading", name="Earlier session 54")).to_be_visible()
     expect(group).not_to_contain_text("E00000000000000000000009")
+    dashboard.locator("#catalog-tabs").get_by_role("link",name="Pallet checks").click()
+    pallet_evidence = dashboard.locator('#detail [data-evidence-group="pallet-evidence"]')
+    expect(pallet_evidence.locator(":scope > .dashboard-fold-body")).to_be_hidden()
+    pallet_evidence.locator(":scope > summary").click()
+    expect(pallet_evidence.locator(":scope > .dashboard-fold-body")).to_be_visible()
+    expect(pallet_evidence.get_by_text(pallet_epc,exact=True)).to_be_visible()
     dashboard.get_by_role("navigation", name="Dashboard sections").get_by_role("link", name="Activity").click()
     expect(dashboard.locator("#records button[data-id]")).to_have_count(50)
+    expect(pager).to_contain_text("Page 1 of 2")
+    next_page.click()
+    expect(dashboard.locator("#records button[data-id]").first).to_be_visible()
+    expect(pager).to_contain_text("Page 2 of 2")
     dashboard.set_viewport_size({"width":360, "height":700})
     assert dashboard.evaluate("document.documentElement.scrollWidth <= innerWidth")
     dashboard.get_by_role("button", name="Light mode", exact=True).click()
@@ -572,10 +624,10 @@ with sync_playwright() as playwright:
     expect(hardware.get_by_role("heading", name="Scan cartons")).to_be_visible()
     saved = hardware.evaluate("JSON.parse(localStorage.getItem('keypharm-poc-v1')).sessions[0].palletAttempts.at(-1)")
     assert saved["profile"]["powerDbm"] == 18
-    assert len(saved["observations"]) == 2
+    assert list(saved["observations"]) == ["E00000000000000000000009","A00000000000000000000001"]
     hardware.evaluate("window.scanReads.push({epc:'C00000000000000000000001'}); window.keypharmEvent('press',{})")
     hardware.evaluate("window.keypharmEvent('release',{})")
-    expect(hardware.locator(".tag-row[data-tag-status=unexpected]")).to_have_count(1)
+    expect(hardware.locator(".tag-row[data-tag-status=unexpected]")).to_contain_text("E00000000000000000000009")
     expect(hardware.get_by_role("button", name="Continue",exact=True)).to_be_disabled()
 
     # Verify one pallet at a time. A neighboring pallet cannot identify the requested pallet.

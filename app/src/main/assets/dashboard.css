@@ -202,6 +202,8 @@ small,.muted {color:var(--muted)}
 .dashboard-history label {display:grid;gap:8px;font-weight:650}
 #search {min-width:0;min-height:43px;padding:8px 12px;border:1px solid var(--line);border-radius:7px;background:var(--base);color:var(--ink)}
 #record-count {margin:12px 0;font-size:14px}
+.record-pages:not([hidden]) {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:8px}
+.record-pages span {color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
 .dashboard-records,.log {list-style:none;margin:0;padding:0}
 .dashboard-records {padding:4px}
 .dashboard-records li + li,.log li + li {margin-top:4px}
@@ -242,6 +244,11 @@ small,.muted {color:var(--muted)}
 :is(.exception-subdetails,.dashboard-fold-body):has(> details) {
   border-inline-start:2px solid var(--line);padding-inline-start:12px;
 }
+#detail > .evidence-group {margin-top:12px}
+.evidence-group > summary {background:var(--raised)}
+.evidence-group > summary:hover {color:var(--mint)}
+.evidence-group > .dashboard-fold-body > details:first-child {margin-top:0}
+.evidence-group > .dashboard-fold-body > :last-child {margin-bottom:0}
 .log li {padding:8px 0;border-bottom:1px solid var(--line)}
 noscript p {margin-top:16px}
 .nav-inventory {border:1.5px solid currentColor;border-radius:3px}
@@ -333,9 +340,9 @@ noscript p {margin-top:16px}
 .inventory-toolbar {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 .inventory-toolbar .workspace-subtabs {margin:0}
 .inventory-toolbar > button {margin-inline-start:auto}
-.workspace-panel .inventory-builder {width:min(760px,calc(100% - 32px))}
-.inventory-builder header {display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
-.inventory-builder header h2 {margin:0}
+.workspace-panel .inventory-builder,.workspace-panel .outbound-dialog {width:min(760px,calc(100% - 32px))}
+.inventory-builder header,.outbound-dialog header {display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.inventory-builder header h2,.outbound-dialog header h2 {margin:0}
 .inventory-config {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-bottom:20px;padding:16px;border:1px solid var(--line);border-radius:12px}
 .inventory-config h3,.inventory-config p {margin:0}
 .inventory-config p {grid-column:1/-1}
@@ -364,7 +371,10 @@ noscript p {margin-top:16px}
 .workspace-count {margin:8px 0;font-size:14px}
 .workspace-stock-total th,.workspace-stock-total td {font-weight:650;border-top:2px solid var(--line);border-bottom:0}
 .workspace-section-actions {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
-.workspace-outbound-tools {margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.outbound-dialog {max-height:calc(100dvh - 32px);overflow:auto}
+.outbound-dialog #outbound-message:empty {display:none}
+.outbound-dialog .manifest-form,.outbound-dialog .dashboard-fold {margin-block:12px}
+.outbound-dialog .workspace-actions .manifest-form {margin:0}
 .device-details {margin:16px 0 0;font-size:14px}
 .device-details > div {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding:12px 0;border-top:1px solid var(--line)}
 .device-details > div:last-child {padding-bottom:0}

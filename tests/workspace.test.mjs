@@ -324,17 +324,22 @@ test('one generated manifest verifies two pallets in sequence before dispatching
       id:randomUUID(),source:session.source,state:'Finished',manifestRevision:1,palletEpc,
       observations:Object.fromEntries(epcs.map(epc => [epc,{count:1}]))
     });
-    const identified = palletEpc => ({id:randomUUID(),manifestRevision:1,palletEpc,observations:{[palletEpc]:{count:1}}});
+    const identified = palletEpc => ({id:randomUUID(),manifestRevision:1,palletEpc,observations:{[palletEpc]:{count:1},FFFFAA:{count:1}}});
     const a = run('AC0001',[first.epc]);
     const b = run('AC0002',[second.epc]);
     const pa = identified('AC0001'), pb = identified('AC0002');
     assert.throws(() => sync({palletAttempts:[pa],runs:[a,b]}),/current verified manifest/);
     session = sync({palletAttempts:[pa],runs:[a],palletMatches:{AC0001:a.id},confirmedAt:'claimed'});
     assert.equal(session.confirmedAt,null);
+    assert.deepEqual(Object.keys(session.palletAttempts[0].observations),['AC0001','FFFFAA']);
+    assert.deepEqual(Object.keys(session.runs[0].observations),[first.epc]);
+    assert.equal(session.runs[0].result.status,'Match');
     assert.deepEqual(db.outbound(lead,[session]).dispatchable,[]);
-    const wrong = run('AC0002',[first.epc,second.epc]);
+    const wrong = run('AC0002',[first.epc,second.epc,'FFFFAA']);
     session = sync({palletAttempts:[pa,pb],runs:[a,wrong],palletMatches:{AC0001:a.id,AC0002:wrong.id}});
     assert.equal(session.runs.at(-1).result.status,'Hold');
+    assert.ok(session.runs.at(-1).result.extra.includes('FFFFAA'));
+    assert.equal(session.runs.at(-1).observations.FFFFAA.count,1);
     assert.equal(session.confirmedAt,null);
     session = sync({runs:[a,wrong,b],palletMatches:{AC0001:a.id,AC0002:b.id}});
     assert.ok(session.confirmedAt);

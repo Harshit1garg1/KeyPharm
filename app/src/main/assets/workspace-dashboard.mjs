@@ -217,6 +217,12 @@ function sourceLabel(session) {
   return latest?.profile.deviceId ?? 'Device ID unavailable';
 }
 
+const creationDate = new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
+function creationTime(value) {
+  if (!Number.isFinite(Date.parse(value))) return '—';
+  return '<time datetime="' + escape(value) + '">' + escape(creationDate.format(new Date(value))) + '</time>';
+}
+
 function outboundTable() {
   const canConfirmDispatch = ['admin','supervisor'].includes(data.user.role);
   const stockByEpc = new Map(data.inventory.map(carton => [carton.epc,carton.state]));
@@ -238,7 +244,7 @@ function outboundTable() {
     const more = actions ? '<button type="button" class="session-more" popovertarget="' + menuId + '">More actions</button>' +
       '<div popover id="' + menuId + '" class="session-actions" role="group" aria-label="Actions for ' + escape(s.testId) + '">' + actions + '</div>' : '';
     return '<tr data-session="' + escape(s.id) + '">' + checkbox + '<th scope="row"><a href="#sessions/' + encodeURIComponent(s.id) + '">' +
-      escape(s.testId) + '</a></th><td>' + escape(s.location) + '</td><td>' + escape(sourceLabel(s)) +
+      escape(s.testId) + '</a></th><td>' + creationTime(s.createdAt) + '</td><td>' + escape(s.location) + '</td><td>' + escape(sourceLabel(s)) +
       (s.source === 'C72 hardware' ? '<small class="dispatch-block-reason">Recommended: ' +
         (data.controls.sessionPowers?.[s.id] ?? data.controls.power?.requested ?? 30) + ' dBm</small>' : '') + '</td><td>' +
       (stockReason ? statusBadge('Stock blocked') + '<small class="dispatch-block-reason">' + stockReason + '</small>' : statusBadge(stage(s))) +
@@ -251,7 +257,7 @@ function outboundTable() {
     (rows ? '<a href="api/evidence.csv" download>Export evidence CSV</a>' : '') + '</div></div>' +
     (rows ? '<div class="workspace-table"><table><thead><tr>' + (canConfirmDispatch ?
       '<th scope="col" class="dispatch-select"><input type="checkbox" data-select-all aria-label="Select all dispatchable sessions"></th>' : '') +
-      '<th scope="col">Session ID</th><th scope="col">Location</th><th scope="col">Source</th><th scope="col">Status</th>' +
+      '<th scope="col">Session ID</th><th scope="col">Created</th><th scope="col">Location</th><th scope="col">Source</th><th scope="col">Status</th>' +
       '<th scope="col">Actions</th><th scope="col" aria-label="More actions"></th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p class="muted">No sessions yet.</p>');
 }
@@ -264,7 +270,7 @@ function outboundLocation() {
 function manifestSettings() {
   if (data.user.role !== 'admin') return '<p>Administrator access required.</p>';
   const drafts = data.palletManifests ?? [];
-  const draft = drafts.find(item => item.id === manifestSelected) ?? drafts[0];
+  const draft = drafts.find(item => item.id === manifestSelected);
   const form = (action,body) => '<form class="stock-action manifest-form" data-manifest-form="' + action + '">' + body + '</form>';
   const hiddenId = draft ? '<input type="hidden" name="id" value="' + escape(draft.id) + '">' : '';
   const submit = label => '<button class="primary-button">' + label + '</button>';
@@ -286,10 +292,10 @@ function manifestSettings() {
       options + '</select></label><fieldset class="manifest-quantities"><legend>Carton quantities</legend><div>' +
       quantities + '</div></fieldset>' + submit(add ? 'Add pallet to manifest' : 'Generate manifest'));
   }
-  const chooser = drafts.length ? '<label>Manifests (' + drafts.length + ')<select id="manifest-selection">' + drafts.map(item =>
-    '<option value="' + escape(item.id) + '"' + (draft.id === item.id ? ' selected' : '') + '>' +
+  const chooser = drafts.length ? '<label>Manifest<select id="manifest-selection"><option value="">New manifest</option>' + drafts.map(item =>
+    '<option value="' + escape(item.id) + '"' + (draft?.id === item.id ? ' selected' : '') + '>' +
     escape(item.reference + ' · ' + item.status) + '</option>').join('') + '</select></label>' : '';
-  if (!draft) return choosePallet(false);
+  if (!draft) return chooser + choosePallet(false);
   const pallets = draft.pallets ?? (draft.csv ? [{pallet:draft.reference,palletEpc:draft.palletEpc,cartons:draft.cartons}] : []);
   const details = pallets.map(pallet => '<details class="dashboard-fold"><summary><span>' + escape(pallet.pallet) + ' · ' +
     palletCartonCount(pallet) + (palletCartonCount(pallet) === 1 ? ' carton' : ' cartons') + '</span></summary><div class="dashboard-fold-body"><p><code>' + escape(pallet.palletType ?? pallet.palletEpc) +
@@ -300,15 +306,14 @@ function manifestSettings() {
     '" download data-manifest-download>Download CSV</a></p>' : '';
   const session = draft.sessionId ? (draft.sessionRemovedAt ? '<p>Session removed.</p>' :
     '<p><a href="#sessions/' + encodeURIComponent(draft.sessionId) + '">Open session</a></p>') : draft.csv ?
-    form('session',hiddenId + '<label>Session ID<input name="testId" required maxlength="80" value="' + escape(draft.reference) +
-      '"></label>' + outboundLocation() + submit('Create session from manifest')) : '';
+    '<button type="button" class="primary-button" data-outbound-panel="carry" aria-haspopup="dialog">Use manifest in session</button>' : '';
   const add = draft.matchBy === 'sku' && draft.status === 'Manifest ready' ?
     '<details class="dashboard-fold"><summary><span>Add another pallet</span></summary><div class="dashboard-fold-body">' +
     choosePallet(true) + '</div></details>' : '';
-  return '<details class="dashboard-fold"><summary><span>New manifest</span></summary><div class="dashboard-fold-body">' +
-    choosePallet(false) + '</div></details>' + chooser + '<section class="line"><h3>' + escape(draft.reference) + '</h3><p>' +
-    escape(draft.status) + '</p>' + details + add + download + session +
-    form('cancel',hiddenId + '<button>Remove pallet manifest</button>') + '</section>';
+  return chooser + '<h3>' + escape(draft.reference) + '</h3><p>' + escape(draft.status) + '</p>' +
+    (draft.createdAt ? '<p>Created ' + creationTime(draft.createdAt) + '</p>' : '') +
+    details + add + '<div class="row workspace-actions">' + session + download +
+    form('cancel',hiddenId + '<button>Remove pallet manifest</button>') + '</div>';
 }
 
 let adminSettingsOpen = true;
@@ -358,18 +363,33 @@ function locationSettings() {
 }
 function manage() {
   const adminTools = data.user.role === 'admin' ? '<div class="workspace-section-actions">' +
-    '<button type="button" data-outbound-panel="create" aria-pressed="' + (outboundPanel === 'create') + '">+ New session</button>' +
-    '<button type="button" data-outbound-panel="manifest" aria-pressed="' + (outboundPanel === 'manifest') + '">+ Build manifest</button></div>' +
-    (outboundPanel === 'create' ? '<div class="workspace-outbound-tools"><form id="workspace-create"><h2>New session</h2><div class="workspace-fields">' +
+    '<button type="button" data-outbound-panel="create" aria-haspopup="dialog">+ New session</button>' +
+    '<button type="button" data-outbound-panel="manifest" aria-haspopup="dialog">+ Build manifest</button></div>' : '';
+  return adminTools + outboundTable();
+}
+
+function outboundDialog() {
+  const manifest = outboundPanel === 'manifest';
+  const draft = outboundPanel === 'carry' && (data.palletManifests ?? []).find(item => item.id === manifestSelected);
+  const body = manifest ? manifestSettings() : draft ?
+    '<form data-manifest-form="session"><input type="hidden" name="id" value="' + escape(draft.id) +
+    '"><p>' + escape(draft.reference) + '</p><div class="workspace-fields">' +
+    '<label>Session ID<input name="testId" required maxlength="80" value="' + escape(draft.reference) +
+    '"></label>' + outboundLocation() + '</div><div class="workspace-create-actions">' +
+    '<button class="primary-button">Create session from manifest</button></div></form>' :
+    '<form id="workspace-create"><div class="workspace-fields">' +
       '<label>Session ID<input name="testId" maxlength="80" required></label>' + outboundLocation() +
       '<label>Reader source<select name="source"><option value="Simulation">Scan *</option><option value="C72 hardware">RFID handheld</option></select></label></div>' +
       '<div class="workspace-create-actions"><div class="workspace-csv-choice">' + csvPicker('create-csv-status') +
       '<span class="workspace-csv-divider" aria-hidden="true">&#92;</span>' +
       '<button type="button" data-action="sample" aria-pressed="false">Use CSV *</button></div>' +
-      '<button class="primary-button">Create session</button></div></form></div>' :
-    outboundPanel === 'manifest' ? '<div class="workspace-outbound-tools">' + manifestSettings() + '</div>' : '') : '';
-  return adminTools + outboundTable();
+      '<button class="primary-button">Create session</button></div></form>';
+  return '<dialog class="outbound-dialog" aria-labelledby="outbound-dialog-title">' +
+    '<header><h2 id="outbound-dialog-title">' + (manifest ? 'Build manifest' : 'New session') +
+    '</h2><form method="dialog"><button autofocus>Close</button></form></header>' +
+    '<p id="outbound-message" role="status">' + escape(message) + '</p>' + body + '</dialog>';
 }
+
 let message = '';
 const milestones = {
   physical:['Verification recorded','The Operator can open the session and scan the pallet.'],
@@ -413,11 +433,24 @@ const render = () => {
     '<header><h2 id="inventory-builder-title">' + (current === 'pallet-inventory' ? 'Configure pallets' : 'Configure stock') +
     '</h2><form method="dialog"><button autofocus>Close</button></form></header>' +
     '<p role="status">' + escape(message) + '</p>' + inventoryConfigurator(current) + '</dialog>' : '';
-  panel.innerHTML = '<p id="workspace-message" role="status"' + (configuring ? ' hidden' : '') + '>' + escape(message) + '</p>' + body +
+  const outboundOpen = data.user.role === 'admin' && outboundPanel && ['manage','manifests'].includes(current);
+  panel.innerHTML = '<p id="workspace-message" role="status"' + (configuring || outboundOpen ? ' hidden' : '') + '>' + escape(message) + '</p>' + body +
     '<dialog id="workspace-dialog" aria-labelledby="workspace-dialog-title"><form method="dialog" id="workspace-dialog-form">' +
     '<h2 id="workspace-dialog-title"></h2><p></p><div class="workspace-dialog-fields"></div>' +
     '<div class="row workspace-actions"><button value="cancel" formnovalidate>Cancel</button>' +
-    '<button class="primary-button" value="confirm">Confirm</button></div></form></dialog>' + builder;
+    '<button class="primary-button" value="confirm">Confirm</button></div></form></dialog>' + builder + (outboundOpen ? outboundDialog() : '');
+  const outbound = panel.querySelector('.outbound-dialog');
+  if (outbound) {
+    outbound.addEventListener('close',() => {
+      if (!outbound.isConnected) return;
+      const trigger = outboundPanel === 'carry' ? 'manifest' : outboundPanel;
+      outboundPanel = '';
+      message = '';
+      render();
+      panel.querySelector('[data-outbound-panel="' + trigger + '"]')?.focus();
+    },{once:true});
+    outbound.showModal();
+  }
   const inventoryDialog = panel.querySelector('.inventory-builder');
   if (inventoryDialog) {
     inventoryDialog.addEventListener('close',() => {
@@ -492,7 +525,7 @@ async function mutate(path, payload) {
   try {
     result = await readApi(path,{...payload,generation:data.generation});
     if (path === 'api/pallet-manifest') { if (result.id) manifestSelected = result.id; }
-    if (path === 'api/session') outboundPanel = '';
+    if (path === 'api/session' || (path === 'api/pallet-manifest' && payload.action === 'session')) outboundPanel = '';
     if (['count','receipt'].includes(payload.action) && result.id) stockSelection = result.id;
     if (payload.action === 'receipt') { receiptPreview = receiptCsv = undefined; }
     if (['hold','release'].includes(payload.action) && history?.epc === payload.epc) {
@@ -503,8 +536,9 @@ async function mutate(path, payload) {
   }
   catch (error) {
     message = error.message;
-    if (path === 'api/session' && ['manage','manifests'].includes(section())) {
-      panel.querySelector('#workspace-message').textContent = message;
+    const outboundStatus = panel.querySelector('#outbound-message');
+    if (outboundStatus) {
+      outboundStatus.textContent = message;
       mutating = rolePicker.disabled = false;
       return;
     }
@@ -550,7 +584,7 @@ panel.addEventListener('click', async event => {
       download.download = 'pallet-manifest.csv';
       download.click();
       setTimeout(() => URL.revokeObjectURL(url),1000);
-    } catch (error) { panel.querySelector('#workspace-message').textContent = error.message; }
+    } catch (error) { panel.querySelector('#outbound-message').textContent = error.message; }
     return;
   }
   const configure = event.target.closest('[data-inventory-config]');
@@ -563,7 +597,7 @@ panel.addEventListener('click', async event => {
   const togglePanel = event.target.closest('[data-outbound-panel]');
   if (togglePanel) {
     const next = togglePanel.dataset.outboundPanel;
-    outboundPanel = outboundPanel === next ? '' : next;
+    outboundPanel = next;
     message = '';
     render();
     return;
@@ -679,7 +713,7 @@ panel.addEventListener('submit', async event => {
   const file = form.get('csv');
   const sample = event.target.querySelector('[data-action="sample"]').getAttribute('aria-pressed') === 'true';
   if (!sample && !file?.size) {
-    panel.querySelector('#workspace-message').textContent = 'Choose a CSV or select Use CSV *.';
+    panel.querySelector('#outbound-message').textContent = 'Choose a CSV or select Use CSV *.';
     return;
   }
   await mutate('api/session',{testId:form.get('testId'),location:form.get('location'),source:form.get('source'),
@@ -831,7 +865,7 @@ panel.addEventListener('drop',event => {
 });
 window.addEventListener('hashchange',() => {
   message = '';
-  if (section() === 'manifests') outboundPanel = 'manifest';
+  outboundPanel = section() === 'manifests' ? 'manifest' : '';
   if (isWorkspace() || ['', 'overview', 'reports'].includes(section())) void load();
 });
 rolePicker.addEventListener('change',() => {

@@ -33,7 +33,7 @@ export function indexRecords(sessions) {
       const at = run.endedAt || run.startedAt;
       const id = session.id + ':' + i;
       if (Object.hasOwn(results,status)) results[status]++;
-      order('scans',{id, title:scan, description:[test,run.operator].filter(Boolean).join(' / '), status, at, run});
+      order('scans',{id, title:scan, description:[test,run.operator].filter(Boolean).join(' / '), status, at, run, isRescan:i > 0});
       for (const [field,title,status] of [['missing','Missing EPC','Missing'],['extra','Unexpected EPC','Unexpected']]) {
         for (const epc of run.result?.[field] ?? []) {
           order('exceptions',{id:id + ':' + field + ':' + epc, title, description:test + ' / ' + epc, status, at, epc, scan, run});

@@ -176,7 +176,11 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                 expect(lead.locator("#workspace-message")).to_contain_text("Saved.")
                 lead.get_by_role("link", name="Outbound").click()
                 lead.get_by_role("button", name="+ New session").click()
-                zone = lead.locator("#workspace-create [data-csv-drop]")
+                new_session = lead.get_by_role("dialog",name="New session")
+                expect(new_session).to_be_visible()
+                assert lead.get_by_role("button",name="+ New session").evaluate(
+                    "button => button === document.activeElement") is False
+                zone = new_session.locator("[data-csv-drop]")
                 expect(zone).to_be_visible()
                 sample_button = lead.get_by_role("button",name="Use CSV *")
                 create_button = lead.get_by_role("button",name="Create session")
@@ -187,13 +191,20 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                 size = zone.bounding_box()
                 assert size["width"] <= 360 and size["height"] <= 56, size
                 zone.screenshot(path=str(root / "build/csv-picker-light.png"))
+                lead.keyboard.press("Escape")
+                expect(new_session).to_have_count(0)
+                expect(lead.get_by_role("button",name="+ New session")).to_be_focused()
                 lead.get_by_role("button",name="Dark mode",exact=True).click()
+                lead.get_by_role("button",name="+ New session").click()
                 assert zone.evaluate("(zone) => getComputedStyle(zone).borderTopStyle") == "dashed"
                 zone.screenshot(path=str(root / "build/csv-picker-dark.png"))
                 lead.get_by_label("Session ID").fill("KP-OUT-40")
                 lead.get_by_role("button", name="Use CSV *").click()
                 lead.get_by_role("button", name="Create session").click()
                 expect(lead.get_by_role("link", name="KP-OUT-40")).to_be_visible()
+                expect(lead.get_by_role("columnheader",name="Created",exact=True)).to_be_visible()
+                expect(lead.get_by_role("row").filter(has_text="KP-OUT-40").locator("time")).to_have_attribute(
+                    "datetime", re.compile(r"^\d{4}-\d{2}-\d{2}T"))
                 expect(lead.get_by_role("button",name="Reserve cartons")).to_have_count(0)
                 lead.screenshot(path=str(root / "build/connected-sessions.png"),full_page=True)
 
@@ -318,7 +329,7 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                 lead.get_by_label("Session ID").fill("KP-HANDOFF")
                 lead.get_by_role("button", name="Use CSV *").click()
                 lead.get_by_role("button",name="Create session").click()
-                expect(lead.locator("#workspace-message")).to_contain_text("assigned to KP-OUT-40")
+                expect(new_session.get_by_role("status").filter(has_text="assigned to KP-OUT-40")).to_be_visible()
                 expect(lead.get_by_label("Session ID")).to_have_value("KP-HANDOFF")
                 expect(lead.get_by_role("link",name="KP-HANDOFF")).to_have_count(0)
                 csv = lead.evaluate("""async () => {
@@ -423,7 +434,7 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                 floating = closed_row.get_by_role("group",name="Actions for KP-OUT-40")
                 expect(floating).to_be_visible()
                 expect(floating.get_by_role("button",name="Approve dispatch")).to_be_visible()
-                assert closed_row.evaluate("row => row.cells.length") == 7
+                assert closed_row.evaluate("row => row.cells.length") == 8
                 more.press("Escape")
                 expect(floating).to_be_hidden()
                 more.click()
@@ -471,6 +482,16 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                 assert viewer.request.post(base + "/api/reset",data={"confirm":"RESET","generation":0},
                     headers=reviewer_headers).status == 403
                 expect(viewer.get_by_role("button",name="Reset data *")).to_have_count(0)
+                viewer.get_by_role("link",name="KP-OUT-40",exact=True).click()
+                session_details = viewer.locator('#detail [data-evidence-group="session-details"]')
+                session_details.locator(":scope > summary").click()
+                record = next(s for s in viewer.request.get(base + "/records").json()["sessions"] if s["testId"] == "KP-OUT-40")
+                def local_time(value):
+                    return viewer.evaluate("(value) => new Intl.DateTimeFormat(undefined, {dateStyle:'medium',timeStyle:'short'}).format(new Date(value))",value)
+                for label, value in (("Closed at",local_time(record["closedAt"])),("Closed by",record["closure"]["actor"]),
+                                     ("Dispatched at",local_time(record["dispatchedAt"])),("Dispatched by","Administrator")):
+                    fact = session_details.locator("dl > div").filter(has=viewer.get_by_text(label,exact=True))
+                    expect(fact.locator("dd")).to_have_text(value)
 
                 mobile.evaluate("window.keypharmEvent('back',{})")
                 lead.goto(base + "/#devices")
@@ -748,7 +769,10 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                 })
                 lead.get_by_role("button",name="Import pallets").click()
                 expect(lead.get_by_role("row",name=re.compile(r"PAL-SKU.*PAL-WOOD-M.*Wood"))).to_be_visible()
-                lead.goto(base + "/#manifests")
+                lead.goto(base + "/#manage")
+                lead.get_by_role("button",name="+ Build manifest").click()
+                manifest_dialog = lead.get_by_role("dialog",name="Build manifest")
+                expect(manifest_dialog).to_be_visible()
                 create_manifest = lead.locator('[data-manifest-form="sku-pallet"]').first
                 received_sku = re.sub(r"-(\d+)$","",received_carton["carton"])
                 other = next(c for c in saved_inventory if c["epc"] == "AB0002")
@@ -770,9 +794,18 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                     lead.get_by_role("link",name="Download CSV").click()
                 content = Path(latest_download.value.path()).read_text(encoding="utf-8")
                 assert "quantity" in content and "pallet_type" in content and received_sku.upper() in content and "AB0001" not in content
+                manifest_dialog.get_by_role("button",name="Close").click()
+                expect(manifest_dialog).to_have_count(0)
+                lead.get_by_role("button",name="+ Build manifest").click()
+                expect(manifest_dialog.locator("time")).to_have_attribute("datetime", re.compile(r"^\d{4}-\d{2}-\d{2}T"))
+                manifest_ref = manifest_dialog.get_by_role("heading",level=3).inner_text()
+                manifest_dialog.get_by_role("button",name="Use manifest in session").click()
+                expect(manifest_dialog).to_have_count(0)
+                expect(new_session).to_be_visible()
+                expect(new_session.get_by_label("Session ID")).to_have_value(manifest_ref)
                 lead.get_by_label("Session ID").fill("PAL-SKU")
                 lead.get_by_role("button",name="Create session from manifest").click()
-                expect(lead.get_by_role("link",name="Open session")).to_be_visible()
+                expect(new_session).to_have_count(0)
                 lead.goto(base + "/#manage")
                 row = lead.get_by_role("row").filter(has_text="PAL-SKU")
                 mobile.get_by_role("button",name="Sessions",exact=True).click()
@@ -822,12 +855,14 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                     mobile.get_by_role("button",name="Stop scan",exact=True).click()
                     expect(mobile.get_by_role("button",name="Start scan",exact=True)).to_be_visible()
 
-                scan_outbound(["AC0001"])
+                scan_outbound(["FFFFAA","AC0001"])
                 scan_outbound(["AC0001","AB0001"])
                 expect(mobile.locator('.tag-row[data-tag-status="matched"]')).to_contain_text("Physalis · PHYSALIS-M")
                 mobile.get_by_role("button",name="Next pallet").click()
                 scan_outbound(["AC0002"])
-                scan_outbound(["AB0001"])
+                scan_outbound(["FFFFAA","AB0001"])
+                expect(mobile.locator('.tag-row[data-tag-status="unexpected"]',has_text="FFFFAA")).to_be_visible()
+                expect(mobile.locator('.tag-row[data-tag-status="unexpected"]',has_text="AB0001")).to_be_visible()
                 expect(mobile.get_by_role("button",name="Continue",exact=True)).to_be_disabled()
                 scan_outbound([alternative])
                 mobile.get_by_role("button",name="Continue",exact=True).click()
@@ -839,12 +874,17 @@ with tempfile.TemporaryDirectory(dir=root / "build",prefix="workspace-test-") as
                 expect(row.get_by_text("2 of 2 pallets matched")).to_be_visible()
                 expect(row.get_by_role("checkbox",name="Select PAL-SKU for dispatch")).to_be_enabled()
                 lead.goto(base + "/#scans")
-                observed = lead.locator("#detail details.dashboard-fold").filter(has_text="Observed EPCs (")
+                tag_evidence = lead.locator('#detail [data-evidence-group="scan-evidence"]')
+                observed = tag_evidence.locator("details.dashboard-fold").filter(has_text="Observed EPCs (")
+                expect(observed.locator(":scope > summary")).to_be_hidden()
+                tag_evidence.locator(":scope > summary").click()
                 observed.locator(":scope > summary").click()
                 expect(observed.locator(".dashboard-fold-body")).to_contain_text(f"AB0002 · Physalis · {other_sku.upper()}")
                 lead.locator("#records button",has_text="Hold").first.click()
+                tag_evidence.locator(":scope > summary").click()
                 observed.locator(":scope > summary").click()
                 expect(observed.locator(".dashboard-fold-body")).to_contain_text(f"AB0001 · Physalis · {received_sku.upper()}")
+                expect(observed.locator(".dashboard-fold-body")).to_contain_text("FFFFAA")
                 browser.close()
                 print("Connected browser flow passed: offline outbound, reset, paired receiving, count review, carton history and C72 handoff.")
         finally:

@@ -6,6 +6,10 @@ const nav = find('#dashboard-nav');
 const menu = find('#menu-toggle');
 const catalog = find('#catalog');
 const records = find('#records');
+const pagination = find('#record-pages');
+const previousPage = pagination.querySelector('[data-page-step="-1"]');
+const nextPage = pagination.querySelector('[data-page-step="1"]');
+const pageBySection = new Map();
 const detail = find('#detail');
 const search = find('#search');
 const refresh = find('#refresh');
@@ -29,6 +33,10 @@ const list = (items, renderer) => items?.length ? '<ul class="log">' + items.map
 const badge = value => value ? '<span class="dashboard-badge" data-state="' + escape(value.toLowerCase()) + '">' + escape(value) + '</span>' : '';
 const fold = (label,body,status) => '<details class="dashboard-fold"><summary><span>' + escape(label) + '</span>' +
   badge(status) + '</summary><div class="dashboard-fold-body">' + body + '</div></details>';
+const evidenceGroup = (key,label,body,total) => '<details class="dashboard-fold evidence-group" data-evidence-group="' +
+  key + '"><summary><span>' + escape(label) + '</span>' + badge(total) +
+  '</summary><div class="dashboard-fold-body">' + body + '</div></details>';
+const plural = (total,label) => count.format(total) + ' ' + label + (total === 1 ? '' : 's');
 const joined = (...items) => items.filter(Boolean).join(' / ');
 const readerPower = p => joined(p?.region,p?.powerDbm == null ? '' : p.powerDbm + ' dBm');
 const logBody = log => '<strong>' + escape(actionLabel(log.action)) + '</strong><br>' + escape(log.detail) +
@@ -85,7 +93,7 @@ function cartonTitle(carton) {
   return sku === carton.sku ? sku : carton.sku + ' · ' + sku.toUpperCase();
 }
 function observedSku(epc, session, run) {
-  const manifest = manifestFor(session,run) ?? session?.manifest;
+  const manifest = run ? manifestFor(session,run) ?? session?.manifest : session?.manifest;
   const pallets = manifest?.pallets?.length ? manifest.pallets : manifest ? [manifest] : [];
   if (run?.palletEpc === epc || pallets.some(p => p.palletEpc === epc) ||
       session?.palletAttempts?.some(a => a.actualPalletEpc === epc)) return '';
@@ -97,44 +105,61 @@ function observedSku(epc, session, run) {
   if (planned) return cartonTitle(planned);
   return run?.result?.extraSkus?.[epc] ?? '';
 }
-function observationDetails(observations, session, run) {
+function observationDetails(observations, session, run, groupKey) {
   const entries = Object.entries(observations ?? {});
-  return fold('Observed EPCs (' + entries.length + ')', list(entries, ([epc,o]) => {
+  const body = list(entries, ([epc,o]) => {
     const sku = observedSku(epc,session,run);
     return code(epc) + (sku ? ' · <strong>' + escape(sku) + '</strong>' : '') +
       '<br><small>' + escape(joined(o?.count == null ? '' : o.count + ' reads',o?.rssi == null ? '' : 'RSSI ' + o.rssi,
         time(o?.first))) + '</small>';
-  }));
+  });
+  return groupKey ? evidenceGroup(groupKey,'Observed EPCs',body,plural(entries.length,'EPC')) :
+    fold('Observed EPCs (' + entries.length + ')',body);
 }
-function runEvidence(run, session) {
-  const r = run.result;
+function runFacts(run) {
   return facts(['Operator',run.operator],['Source',displaySource(run.source)],['Started',time(run.startedAt)],['Finished',time(run.endedAt)],
     ['Duration',run.elapsedSeconds == null ? null : run.elapsedSeconds + ' s'],['Manifest revision',run.manifestRevision],
-    ['Expected',r?.expected],['Matched',r?.matched?.length],['Completeness',r?.percent == null ? null : r.percent + '%'],
     ['Reader profile',displaySource(run.profile?.name)],['Profile version',displaySource(run.profile?.version)],['Region / power',readerPower(run.profile)],['Reader build',run.profile?.build],
-    ['Rescan reason',run.reason],['Notes',run.note ?? run.notes],['Error',run.error]) +
-    fold((r?.matchedCartons ? 'Missing cartons by SKU (' : 'Missing EPCs (') + (r?.missing?.length ?? 0) + ')',list(r?.missing,code)) +
+    ['Rescan reason',run.reason],['Notes',run.note ?? run.notes],['Error',run.error]);
+}
+function runTotals(r) {
+  return facts(['Expected',r?.expected],['Matched',r?.matched?.length],['Completeness',r?.percent == null ? null : r.percent + '%']);
+}
+function runTags(run, session) {
+  const r = run.result;
+  return fold((r?.matchedCartons ? 'Missing cartons by SKU (' : 'Missing EPCs (') + (r?.missing?.length ?? 0) + ')',list(r?.missing,code)) +
     fold('Unexpected EPCs (' + (r?.extra?.length ?? 0) + ')',list(r?.extra,code)) +
     observationDetails(run.observations,session,run);
+}
+function runEvidence(run, session) {
+  return runTotals(run.result) + runFacts(run) + runTags(run,session);
 }
 function sessionEvidence(s) {
   const m = s.manifest;
   const pallets = m?.pallets?.length ? m.pallets : (m ? [m] : []);
-  const scans = data.rows.scans.filter(row => row.session === s).slice(0,RECENT_LIMIT);
-  const logs = data.rows.activity.filter(row => row.session === s).slice(0,RECENT_LIMIT).map(row => row.log);
-  return facts(['Pallet',m?.pallet],[m?.palletType ? 'Pallet type' : 'Pallet EPC',m?.palletType ?? m?.palletEpc],['Session ID',s.id],
+  const scans = data.rows.scans.filter(row => row.session === s);
+  const logs = data.rows.activity.filter(row => row.session === s);
+  const dispatch = s.dispatchedAt ? s.logs?.findLast(log => log.action === 'Dispatch confirmed') : undefined;
+  const recentScans = scans.slice(0,RECENT_LIMIT).map(row =>
+    fold(row.title,runEvidence(row.run,s),row.status)).join('');
+  const recentNotice = scans.length > RECENT_LIMIT ?
+    '<p class="muted">Showing the latest ' + plural(RECENT_LIMIT,'scan') + '.</p>' : '';
+  const sessionDetails = facts(['Pallet',m?.pallet],[m?.palletType ? 'Pallet type' : 'Pallet EPC',m?.palletType ?? m?.palletEpc],['Session ID',s.id],
     ['Location / level',joined(s.location,s.level)],['Product mix',s.product],['Pallet type',s.palletType],
     ['Label setup',joined(s.label,s.placement)],['Wrapping / shielding',joined(s.wrapping,s.shielding)],
     ['Scan method',s.method],['Created',time(s.createdAt)],['Created by',s.creator],['Verified by',s.verifiedBy],
-    ['Sign-off',s.closure?.actor],['Coverage',s.closure?.coverage],['Setup notes',s.notes]) +
-    fold('Manifest and planned evidence',facts(['Source',displaySource(m?.source)],['Revision',m?.revision],['Planned test',s.planned]) +
+    ['Closed at',time(s.closedAt) || null],['Closed by',s.closure?.actor],
+    ['Dispatched at',time(s.dispatchedAt) || null],['Dispatched by',dispatch?.actor],
+    ['Coverage',s.closure?.coverage],['Setup notes',s.notes]);
+  return evidenceGroup('session-details','Session details',sessionDetails) +
+    evidenceGroup('recent-scans','Recent carton scans',recentNotice +
+    (recentScans || '<p class="muted">No scans recorded.</p>'),plural(scans.filter(row => row.isRescan).length,'rescan')) +
+    evidenceGroup('manifest','Manifest and planned evidence',facts(['Source',displaySource(m?.source)],['Revision',m?.revision],['Planned test',s.planned]) +
       (m?.matchBy === 'sku' ? list(pallets.flatMap(pallet => pallet.requirements.map(requirement => ({...requirement,pallet:pallet.pallet}))),
         row => escape(row.pallet + ' / ' + row.sku + ' / ' + row.quantity + ' cartons')) : '') +
       pallets.map(p => '<h3>' + escape(p.pallet) + '</h3>' +
         list(p.cartons,c => escape(joined(c.carton,c.sku)) + '<br>' + code(c.epc))).join('')) +
-    '<h3 class="line">Recent carton scans</h3>' + (scans.map(row =>
-      fold(row.title,runEvidence(row.run,s),row.status)).join('') || '<p class="muted">No recorded attempts.</p>') +
-    '<h3 class="line">Recent activity</h3>' + list(logs,logBody);
+    evidenceGroup('activity','Recent activity',list(logs.slice(0,RECENT_LIMIT),row => logBody(row.log)),plural(logs.length,'event'));
 }
 
 function exceptionEvidence(row) {
@@ -158,12 +183,12 @@ detail.addEventListener('click',event => {
 
 const exceptionCount = total => count.format(total) + (total === 1 ? ' exception' : ' exceptions');
 
-function sessionExceptions(row) {
-  const open = new Set([...detail.querySelectorAll('details[data-exception][open]')].map(item => item.dataset.exception));
+function sessionExceptions(row,sameRecord) {
+  const open = new Set(sameRecord ? [...detail.querySelectorAll('details[data-exception][open]')].map(item => item.dataset.exception) : []);
   const query = search.value.trim().toLowerCase();
-  const recent = row.exceptions.slice(0,RECENT_LIMIT);
   const matchesSession = !query || matches(row,query);
-  const shown = matchesSession ? recent : recent.filter(item => matches(item,query));
+  const matching = matchesSession ? row.exceptions : row.exceptions.filter(item => matches(item,query));
+  const shown = matching.slice(0,RECENT_LIMIT);
   return facts(['Pallet',row.session.manifest?.pallet],['Latest exception',time(row.at)]) +
     (shown.length !== row.exceptions.length ? '<p class="muted">Showing ' + count.format(shown.length) + ' of ' +
       exceptionCount(row.exceptions.length) + '.</p>' : '') +
@@ -178,23 +203,35 @@ function sessionExceptions(row) {
 }
 
 function renderDetail(row) {
+  const record = row ? section + ':' + row.id : '';
+  const sameRecord = detail.dataset.record === record;
+  const openGroups = sameRecord ? [...detail.querySelectorAll('[data-evidence-group][open]')].map(group => group.dataset.evidenceGroup) : [];
+  detail.dataset.record = record;
   if (!row) { detail.innerHTML = '<p class="muted">Select a record to see its details.</p>'; return; }
   let evidence;
   if (section === 'sessions') evidence = sessionEvidence(row.session);
   if (section === 'pallets') {
     const a = row.attempt;
-    evidence = facts(['Test',row.session.testId],['Pallet locked',a.lockedPallet],['Scanned pallet EPC',a.actualPalletEpc],['Operator',a.actor],
-      ['Started',time(a.startedAt)],['Finished',time(a.endedAt)],['Region / power',readerPower(a.profile)]) +
-      observationDetails(a.observations,row.session);
+    evidence = facts(['Session',row.session.testId],['Pallet locked',a.lockedPallet]) +
+      observationDetails(a.observations,row.session,undefined,'pallet-evidence') +
+      evidenceGroup('pallet-details','Check details',facts(['Scanned pallet EPC',a.actualPalletEpc],['Operator',a.actor],
+        ['Started',time(a.startedAt)],['Finished',time(a.endedAt)],['Region / power',readerPower(a.profile)]));
   }
   if (section === 'scans') {
     const manifest = manifestFor(row.session,row.run);
-    evidence = facts(['Test',row.session.testId],['Pallet',manifest?.pallet]) + runEvidence(row.run,row.session);
+    evidence = facts(['Session',row.session.testId],['Pallet',manifest?.pallet]) + runTotals(row.run.result) +
+      evidenceGroup('scan-evidence','Tag evidence',runTags(row.run,row.session)) +
+      evidenceGroup('scan-details','Scan details',runFacts(row.run));
   }
-  if (section === 'exceptions') evidence = sessionExceptions(row);
+  if (section === 'exceptions') {
+    evidence = evidenceGroup('exceptions','Recorded exceptions',sessionExceptions(row,sameRecord),exceptionCount(row.exceptions.length));
+  }
   if (section === 'activity') evidence = facts(['Test',row.session.testId],['Actor',row.log.actor],
     ['Time',time(row.at)],['Run ID',row.log.run],['Details',row.log.detail]);
   detail.innerHTML = '<div class="row spread dashboard-detail-heading"><h2>' + escape(row.title) + '</h2>' + badge(row.status) + '</div>' + evidence;
+  for (const group of detail.querySelectorAll('[data-evidence-group]')) {
+    group.open = openGroups.includes(group.dataset.evidenceGroup);
+  }
 }
 
 function matches(row, query) {
@@ -253,23 +290,31 @@ dashboardFindLinks.addEventListener('click',event => {
 function renderRecords() {
   const grouped = section === 'exceptions';
   const all = grouped ? data.exceptionSessions : data.rows[section];
-  const recent = all.slice(0,RECENT_LIMIT);
-  if (section === 'sessions' && linkedSession && !recent.some(row => row.id === linkedSession)) {
-    const linked = all.find(row => row.id === linkedSession);
-    if (linked) recent.splice(RECENT_LIMIT - 1,1,linked);
-  }
   const query = search.value.trim().toLowerCase();
-  const found = query ? recent.filter(row => matches(row,query) ||
-    row.exceptions?.slice(0,RECENT_LIMIT).some(item => matches(item,query))) : recent;
-  const unit = grouped ? ' sessions' : ' records';
-  find('#record-count').textContent = query ? count.format(found.length) + ' matches in the latest ' + count.format(recent.length) + unit + '.' :
-    'Showing ' + count.format(recent.length) + ' of ' + count.format(all.length) + unit + (grouped ? ' with exceptions.' : '.');
+  const matching = query ? all.filter(row => matches(row,query) ||
+    row.exceptions?.some(item => matches(item,query))) : all;
+  const pages = Math.max(1,Math.ceil(matching.length / RECENT_LIMIT));
+  const linkedIndex = linkedSession ? matching.findIndex(row => row.id === linkedSession) : -1;
+  const page = linkedIndex >= 0 ? Math.floor(linkedIndex / RECENT_LIMIT) + 1 :
+    Math.min(pageBySection.get(section) ?? 1,pages);
+  linkedSession = undefined;
+  pageBySection.set(section,page);
+  const start = (page - 1) * RECENT_LIMIT;
+  const found = matching.slice(start,start + RECENT_LIMIT);
+  const range = found.length ? count.format(start + 1) + '–' + count.format(start + found.length) : '0';
+  const unit = grouped ? 'sessions with exceptions' : 'records';
+  find('#record-count').textContent = 'Showing ' + range + ' of ' + count.format(matching.length) +
+    (query ? ' matching ' : ' ') + unit + '.';
+  pagination.hidden = pages <= 1;
+  previousPage.disabled = page === 1;
+  nextPage.disabled = page === pages;
+  find('#record-page').textContent = 'Page ' + count.format(page) + ' of ' + count.format(pages);
   if (!found.some(row => row.id === selected)) selected = found[0]?.id;
   records.innerHTML = found.map(row => '<li><button type="button" data-id="' + escape(row.id) +
     '" class="dashboard-record" aria-pressed="' + (row.id === selected) + '"><span><strong>' + escape(row.title) +
     '</strong><small>' + escape(row.description) + '</small><small>' + escape(time(row.at)) + '</small></span>' +
     badge(row.status) + '</button></li>').join('') ||
-    '<li class="muted">' + (query ? 'No recent records match your search.' :
+    '<li class="muted">' + (query ? 'No records match your search.' :
       grouped ? 'No sessions with exceptions.' : 'No records received in this section.') + '</li>';
   renderDetail(found.find(row => row.id === selected));
 }
@@ -358,7 +403,18 @@ async function fetchRecords() {
   }
 }
 
-search.addEventListener('input',() => { linkedSession = undefined; renderRecords(); });
+search.addEventListener('input',() => {
+  linkedSession = undefined;
+  pageBySection.set(section,1);
+  renderRecords();
+});
+pagination.addEventListener('click',event => {
+  const button = event.target.closest('[data-page-step]');
+  if (!button) return;
+  pageBySection.set(section,pageBySection.get(section) + Number(button.dataset.pageStep));
+  renderRecords();
+  if (button.disabled) (button === nextPage ? previousPage : nextPage).focus();
+});
 records.addEventListener('click',event => {
   const button = event.target.closest('button[data-id]');
   if (!button) return;
